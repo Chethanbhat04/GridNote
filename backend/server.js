@@ -1,5 +1,5 @@
 const express = require('express');
-const mysql = require('mysql2/promise');
+const mongoose = require('mongoose');
 const cors = require('cors');
 require('dotenv').config();
 
@@ -7,60 +7,43 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
-const pool = mysql.createPool({
-  host: process.env.DB_SERVER || 'localhost',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || 'admin123',
-  database: process.env.DB_NAME || 'CsNoteDB',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0
+// ─── MongoDB Connection ──────────────────────────────────────
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/CsNoteDB';
+
+mongoose.connect(MONGODB_URI)
+  .then(() => console.log('Connected to MongoDB successfully'))
+  .catch((err) => console.error('Failed to connect to MongoDB:', err));
+
+// ─── Mongoose Models ─────────────────────────────────────────
+
+const settingSchema = new mongoose.Schema({
+  setting_key: { type: String, required: true, unique: true },
+  setting_value: { type: String }
 });
+const Setting = mongoose.model('Setting', settingSchema);
 
-async function initDB() {
-  try {
-    const connection = await pool.getConnection();
-    
-    await connection.query(`
-      CREATE TABLE IF NOT EXISTS settings (
-        setting_key VARCHAR(50) PRIMARY KEY,
-        setting_value VARCHAR(255)
-      )
-    `);
+const noteSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  type: { type: String, required: true },
+  title: { type: String, required: true },
+  content: { type: String, default: '' },
+  tag: { type: String, default: '' },
+  materials: { type: mongoose.Schema.Types.Mixed, default: null },
+  isPinned: { type: Boolean, default: false },
+  isLocked: { type: Boolean, default: false },
+  createdAt: { type: Number, required: true },
+  updatedAt: { type: Number, required: true },
+  deletedAt: { type: Number, default: null }
+});
+// Create a unique index on 'id' so that it functions like our primary key
+const Note = mongoose.model('Note', noteSchema);
 
-    await connection.query(`
-      CREATE TABLE IF NOT EXISTS notes (
-        id VARCHAR(36) PRIMARY KEY,
-        type VARCHAR(20) NOT NULL,
-        title VARCHAR(255) NOT NULL,
-        content LONGTEXT,
-        tag VARCHAR(50),
-        materials LONGTEXT,
-        isPinned BOOLEAN DEFAULT FALSE,
-        isLocked BOOLEAN DEFAULT FALSE,
-        createdAt BIGINT NOT NULL,
-        updatedAt BIGINT NOT NULL,
-        deletedAt BIGINT
-      )
-    `);
-
-    try { await connection.query('ALTER TABLE notes CHANGE gameTag tag VARCHAR(50)'); } catch (e) {}
-    try { await connection.query('ALTER TABLE notes ADD COLUMN isPinned BOOLEAN DEFAULT FALSE'); } catch (e) {}
-    try { await connection.query('ALTER TABLE notes ADD COLUMN isLocked BOOLEAN DEFAULT FALSE'); } catch (e) {}
-
-    console.log('Database initialized successfully');
-    connection.release();
-  } catch (error) {
-    console.error('Failed to initialize database:', error);
-  }
-}
-
-initDB();
+// ─── Routes ──────────────────────────────────────────────────────
 
 app.get('/api/settings/password', async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT setting_value FROM settings WHERE setting_key = "master_password"');
-    if (rows.length > 0 && rows[0].setting_value) {
+    const setting = await Setting.findOne({ setting_key: 'master_password' });
+    if (setting && setting.setting_value) {
       res.json({ hasPassword: true });
     } else {
       res.json({ hasPassword: false });
@@ -73,9 +56,10 @@ app.get('/api/settings/password', async (req, res) => {
 app.post('/api/settings/password', async (req, res) => {
   try {
     const { password } = req.body;
-    await pool.query(
-      'INSERT INTO settings (setting_key, setting_value) VALUES ("master_password", ?) ON DUPLICATE KEY UPDATE setting_value = ?',
-      [password, password]
+    await Setting.findOneAndUpdate(
+      { setting_key: 'master_password' },
+      { setting_value: password },
+      { upsert: true, new: true }
     );
     res.json({ message: 'Password set' });
   } catch (error) {
@@ -86,8 +70,8 @@ app.post('/api/settings/password', async (req, res) => {
 app.post('/api/settings/verify-password', async (req, res) => {
   try {
     const { password } = req.body;
-    const [rows] = await pool.query('SELECT setting_value FROM settings WHERE setting_key = "master_password"');
-    if (rows.length > 0 && rows[0].setting_value === password) {
+    const setting = await Setting.findOne({ setting_key: 'master_password' });
+    if (setting && setting.setting_value === password) {
       res.json({ success: true });
     } else {
       res.json({ success: false });
@@ -99,14 +83,13 @@ app.post('/api/settings/verify-password', async (req, res) => {
 
 app.get('/api/notes', async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT * FROM notes');
-    const parsedNotes = rows.map(note => ({
-      ...note,
-      isPinned: !!note.isPinned,
-      isLocked: !!note.isLocked,
-      materials: note.materials ? JSON.parse(note.materials) : null
-    }));
-    res.json(parsedNotes);
+    const notes = await Note.find();
+    // In Mongoose, you don't need to manually parse the 'materials' JSON
+    // because it handles Schema.Types.Mixed correctly.
+    // However, if the old format returned them with specific keys,
+    // Note that MongoDB automatically generates an _id field, but our frontend uses the 'id' field.
+    // The frontend should correctly read the 'id' field.
+    res.json(notes);
   } catch (error) {
     console.error('Error fetching notes:', error);
     res.status(500).json({ error: error.message });
@@ -115,11 +98,9 @@ app.get('/api/notes', async (req, res) => {
 
 app.post('/api/notes', async (req, res) => {
   try {
-    const { id, type, title, content, tag, materials, isPinned, isLocked, createdAt, updatedAt, deletedAt } = req.body;
-    await pool.query(
-      'INSERT INTO notes (id, type, title, content, tag, materials, isPinned, isLocked, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, type, title, content || '', tag || '', materials ? JSON.stringify(materials) : null, isPinned || false, isLocked || false, createdAt, updatedAt, deletedAt || null]
-    );
+    const noteData = req.body;
+    const newNote = new Note(noteData);
+    await newNote.save();
     res.status(201).json({ message: 'Note created' });
   } catch (error) {
     console.error('Error creating note:', error);
@@ -130,11 +111,8 @@ app.post('/api/notes', async (req, res) => {
 app.put('/api/notes/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, content, tag, materials, isPinned, isLocked, updatedAt, deletedAt } = req.body;
-    await pool.query(
-      'UPDATE notes SET title = ?, content = ?, tag = ?, materials = ?, isPinned = ?, isLocked = ?, updatedAt = ?, deletedAt = ? WHERE id = ?',
-      [title, content || '', tag || '', materials ? JSON.stringify(materials) : null, isPinned || false, isLocked || false, updatedAt, deletedAt || null, id]
-    );
+    const updateData = req.body;
+    await Note.findOneAndUpdate({ id }, updateData);
     res.json({ message: 'Note updated' });
   } catch (error) {
     console.error('Error updating note:', error);
@@ -145,7 +123,7 @@ app.put('/api/notes/:id', async (req, res) => {
 app.delete('/api/notes/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    await pool.query('DELETE FROM notes WHERE id = ?', [id]);
+    await Note.findOneAndDelete({ id });
     res.json({ message: 'Note deleted permanently' });
   } catch (error) {
     console.error('Error deleting note:', error);
