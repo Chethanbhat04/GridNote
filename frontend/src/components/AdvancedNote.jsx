@@ -197,7 +197,7 @@ const AdvancedNote = ({ note }) => {
 
       {sectionKeys.length === 0 && (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)' }}>
-          <p>No sections added yet. Add a section above to start tracking materials!</p>
+          <p>No sections added yet. Please Add a section above to start tracking materials!</p>
         </div>
       )}
 
