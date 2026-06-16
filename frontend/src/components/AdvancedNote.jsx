@@ -197,7 +197,7 @@ const AdvancedNote = ({ note }) => {
 
       {sectionKeys.length === 0 && (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)' }}>
-          <p>No sections added yet. Please Add a section above to start tracking materials!</p>
+          <p>No sections added yet. Please Add a section above to start tracking materials !</p>
         </div>
       )}
 
@@ -266,7 +266,7 @@ const AdvancedNote = ({ note }) => {
           </div>
         </div>
       ))}
-
+      {/* New git commit for branch  */}
       {uncheckedSummary.length > 0 && (
         <div style={{ marginTop: '3rem', padding: '1.5rem', background: 'rgba(139, 92, 246, 0.1)', border: '1px solid var(--accent-primary)', borderRadius: 'var(--radius-md)' }}>
           <h3 style={{ marginBottom: '1rem', color: 'var(--accent-primary)' }}>Total Summary (Remaining)</h3>
