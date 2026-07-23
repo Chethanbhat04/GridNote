@@ -8,7 +8,7 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
 // ─── MongoDB Connection ──────────────────────────────────────
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/CsNoteDB';
+const MONGODB_URI = process.env.MONGODB_URI;
 
 mongoose.connect(MONGODB_URI)
   .then(() => console.log('Connected to MongoDB successfully'))
@@ -131,5 +131,5 @@ app.delete('/api/notes/:id', async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 5018;
+const PORT = process.env.PORT;
 app.listen(PORT, () => console.log(`Backend running on port ${PORT}`));

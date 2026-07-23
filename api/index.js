@@ -7,7 +7,7 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
 // ─── MongoDB Connection ──────────────────────────────────────
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/CsNoteDB';
+const MONGODB_URI = process.env.MONGODB_URI;
 
 // Cached connection for serverless
 let cachedDb = null;
